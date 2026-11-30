@@ -1,0 +1,9 @@
+{
+  "features": [
+    { "id": "F1", "nome": "Fundação e contas", "wave": 1, "status": "pendente", "relatorio": null },
+    { "id": "F2", "nome": "Eventos do organizador e vitrine", "wave": 2, "status": "pendente", "relatorio": null },
+    { "id": "F3", "nome": "Compra e gateway", "wave": 3, "status": "pendente", "relatorio": null },
+    { "id": "F4", "nome": "API de parceiros", "wave": 4, "status": "pendente", "relatorio": null },
+    { "id": "F5", "nome": "Operação do evento", "wave": 4, "status": "pendente", "relatorio": null }
+  ]
+}
