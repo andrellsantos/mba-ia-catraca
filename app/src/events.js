@@ -3,6 +3,7 @@ const pool = require('./db');
 const views = require('./views');
 const { currentUser } = require('./auth');
 const { showcase, publishedEvent } = require('./purchases');
+const { panel } = require('./operations');
 
 const INT4_MAX = 2147483647;
 const MAX_TEXT = 200;
@@ -72,8 +73,10 @@ async function ownEvents(ownerId) {
 
 function register(app) {
   const notFound = (req, res) => res.status(404).send(views.notFoundPage(user(req)));
-  const cancelled = (req, res, event) =>
-    res.status(409).send(views.eventPage(user(req), event, { message: 'Evento cancelado não pode ser alterado.' }));
+  // Toda resposta da página de gestão leva o painel.
+  const managePage = async (req, event, opts) => views.eventPage(user(req), event, { ...opts, panel: await panel(event) });
+  const cancelled = async (req, res, event) =>
+    res.status(409).send(await managePage(req, event, { message: 'Evento cancelado não pode ser alterado.' }));
 
   app.get('/', async (req, res) => {
     res.send(views.homePage(user(req), await showcase()));
@@ -107,7 +110,7 @@ function register(app) {
   app.get('/org/events/:id', async (req, res) => {
     const event = await ownEvent(req.params.id, req.session.userId);
     if (!event) return notFound(req, res);
-    res.send(views.eventPage(user(req), event));
+    res.send(await managePage(req, event));
   });
 
   app.post('/org/events/:id', async (req, res) => {
@@ -115,7 +118,7 @@ function register(app) {
     if (!event) return notFound(req, res);
     if (event.status === 'cancelled') return cancelled(req, res, event);
     const v = validate(req.body);
-    if (!v.data) return res.status(422).send(views.eventPage(user(req), event, { message: v.message, form: v.form }));
+    if (!v.data) return res.status(422).send(await managePage(req, event, { message: v.message, form: v.form }));
     const { name, startsAt, venue, capacity, priceCents } = v.data;
 
     // Mesma trava de evento que a compra: a contagem de vagas ocupadas vale até o COMMIT, sem corrida edição x compra.
@@ -147,7 +150,7 @@ function register(app) {
     if (locked.status === 'cancelled') return cancelled(req, res, locked);
     if (capacity < occupied) {
       const message = `A lotação não pode ficar abaixo das vagas ocupadas (${occupied}).`;
-      return res.status(422).send(views.eventPage(user(req), locked, { message, form: v.form }));
+      return res.status(422).send(await managePage(req, locked, { message, form: v.form }));
     }
     res.redirect(302, `/org/events/${event.id}`);
   });
@@ -156,10 +159,12 @@ function register(app) {
     const event = await ownEvent(req.params.id, req.session.userId);
     if (!event) return notFound(req, res);
     if (event.status === 'cancelled') return cancelled(req, res, event);
-    await pool.query("UPDATE events SET status = 'published' WHERE id = $1 AND owner_id = $2", [
-      event.id,
-      req.session.userId,
-    ]);
+    // status <> 'cancelled': um cancelamento que entre depois da leitura acima não é desfeito.
+    const { rowCount } = await pool.query(
+      "UPDATE events SET status = 'published' WHERE id = $1 AND owner_id = $2 AND status <> 'cancelled'",
+      [event.id, req.session.userId],
+    );
+    if (!rowCount) return cancelled(req, res, { ...event, status: 'cancelled' });
     res.redirect(302, `/org/events/${event.id}`);
   });
 }

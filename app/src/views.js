@@ -137,7 +137,8 @@ ${eventFields(form)}
   );
 }
 
-function eventPage(user, e, { message = '', form } = {}) {
+// `panel` vem de operations.panel; `checkin` é a mensagem do check-in recém-feito (só a resposta do POST a traz).
+function eventPage(user, e, { message = '', form, panel, checkin = '' } = {}) {
   const values = form ?? {
     name: e.name,
     startsAt: toInputDate(e.starts_at),
@@ -156,13 +157,35 @@ function eventPage(user, e, { message = '', form } = {}) {
 ${eventFields(values)}
 <button type="submit">Salvar</button>
 </form>`;
+  const cancel =
+    e.status === 'published'
+      ? `<form method="post" action="/org/events/${esc(e.id)}/cancel"><button type="submit">Cancelar evento</button></form>`
+      : '';
+  const cancelledNote = e.status === 'cancelled' ? '<p>Este evento foi cancelado.</p>' : '';
   return layout(
     user,
     e.name,
     `${error(message)}
 <p>Situação: ${STATUS_LABEL[e.status]}</p>
+${cancelledNote}
 <p>${formatDateBr(e.starts_at)} em ${esc(e.venue)}, ${brl(e.price_cents)}, lotação ${e.capacity}</p>
+<h2>Painel</h2>
+<ul>
+<li>Confirmados: ${panel.confirmed}</li>
+<li>Pendentes: ${panel.pending}</li>
+<li>Check-ins: ${panel.checkedIn}</li>
+<li>Vagas disponíveis: ${panel.seats}</li>
+<li>Receita: ${brl(panel.revenueCents)}</li>
+<li>Estornados: ${panel.refunded}</li>
+</ul>
+<h2>Check-in</h2>
+<form method="post" action="/org/events/${esc(e.id)}/checkin">
+<label>Código do ingresso <input name="code" autocomplete="off"></label>
+<button type="submit">Registrar entrada</button>
+</form>
+${checkin ? `<p id="checkin-resultado">${esc(checkin)}</p>` : ''}
 ${publish}
+${cancel}
 ${edit}`,
   );
 }
