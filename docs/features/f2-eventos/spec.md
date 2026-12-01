@@ -33,9 +33,11 @@ Aplicada igual na criação e na edição, antes de gravar; a primeira falha enc
 | Campo | Regra | Mensagem |
 |---|---|---|
 | `name` | não vazio depois de `trim` | `Informe o nome do evento.` |
+| `name` | no máximo 200 caracteres | `O nome deve ter no máximo 200 caracteres.` |
 | `startsAt` | presente, formato válido | `Informe a data e a hora de início.` |
 | `startsAt` | instante posterior a agora | `A data de início precisa estar no futuro.` |
 | `venue` | não vazio | `Informe o local do evento.` |
+| `venue` | no máximo 200 caracteres | `O local deve ter no máximo 200 caracteres.` |
 | `capacity` | inteiro, mínimo 1 | `A lotação precisa ser um número inteiro de pelo menos 1.` |
 | `price` | formato aceito e maior que zero | `Informe um preço em reais maior que zero.` |
 

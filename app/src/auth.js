@@ -44,8 +44,8 @@ function startSession(req, user) {
   req.session = { userId: user.id, name: user.name, role: user.role };
 }
 
-// Campo ausente, repetido ou de outro tipo vira texto vazio (cai na validação, nunca em 500).
-const field = (v) => (typeof v === 'string' ? v : '');
+// Campo ausente, repetido, de outro tipo ou com byte NUL (que o Postgres recusa) vira texto vazio: cai na validação, nunca em 500.
+const field = (v) => (typeof v === 'string' && !v.includes('\u0000') ? v : '');
 const normalizeEmail = (v) => field(v).trim().toLowerCase();
 const MAX = { name: 200, email: 254, password: 200 };
 
@@ -105,9 +105,8 @@ function register(app) {
     res.redirect(302, '/');
   });
 
-  // Todo o prefixo /org é só de organizador; rotas novas herdam a guarda.
+  // Todo o prefixo /org é só de organizador; as rotas de eventos (events.js) herdam a guarda.
   app.use('/org', requireOrganizer);
-  app.get('/org', (req, res) => res.send(views.orgPage(currentUser(req))));
 }
 
 module.exports = { hashPassword, verifyPassword, requireOrganizer, requireParticipant, register };

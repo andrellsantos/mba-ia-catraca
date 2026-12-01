@@ -52,12 +52,87 @@ function homePage(user) {
   return layout(user, 'Eventos', '<p>Nenhum evento publicado.</p>');
 }
 
-function orgPage(user) {
-  return layout(user, 'Área do organizador', '');
+// Fuso fixo -03:00 (sem horário de verão): instante -> "AAAA-MM-DDTHH:mm" e "dd/mm/aaaa HH:mm".
+const toInputDate = (d) => new Date(d.getTime() - 3 * 36e5).toISOString().slice(0, 16);
+const formatDateBr = (d) => {
+  const t = toInputDate(d);
+  return `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)} ${t.slice(11)}`;
+};
+
+// "R$ 1.350,00": sem Intl, que põe espaço não separável entre o símbolo e o valor.
+const money = (cents) => `${Math.floor(cents / 100)}`.replace(/\B(?=(\d{3})+$)/g, '.') + ',' + String(cents % 100).padStart(2, '0');
+const brl = (cents) => `R$ ${money(cents)}`;
+
+const STATUS_LABEL = { draft: 'rascunho', published: 'publicado', cancelled: 'cancelado' };
+
+// Campos do formulário de evento; `form` traz o que foi digitado (reapresentado em caso de erro).
+function eventFields(form) {
+  return `<label>Nome <input name="name" value="${esc(form.name)}" required></label>
+<label>Data e hora <input name="startsAt" type="datetime-local" value="${esc(form.startsAt)}" required></label>
+<label>Local <input name="venue" value="${esc(form.venue)}" required></label>
+<label>Lotação <input name="capacity" inputmode="numeric" value="${esc(form.capacity)}" required></label>
+<label>Preço (R$) <input name="price" inputmode="decimal" value="${esc(form.price)}" required></label>`;
+}
+
+const EMPTY_FORM = { name: '', startsAt: '', venue: '', capacity: '', price: '' };
+
+function orgPage(user, { events = [], message = '', form = EMPTY_FORM } = {}) {
+  const items = events
+    .map(
+      (e) =>
+        `<li><a href="/org/events/${esc(e.id)}">${esc(e.name)}</a> (${STATUS_LABEL[e.status]}) ${formatDateBr(e.starts_at)}</li>`,
+    )
+    .join('\n');
+  return layout(
+    user,
+    'Área do organizador',
+    `<h2>Meus eventos</h2>
+${items ? `<ul>\n${items}\n</ul>` : '<p>Você ainda não criou eventos.</p>'}
+<h2>Novo evento</h2>
+${error(message)}
+<form method="post" action="/org/events">
+${eventFields(form)}
+<button type="submit">Criar evento</button>
+</form>`,
+  );
+}
+
+function eventPage(user, e, { message = '', form } = {}) {
+  const values = form ?? {
+    name: e.name,
+    startsAt: toInputDate(e.starts_at),
+    venue: e.venue,
+    capacity: String(e.capacity),
+    price: `${Math.floor(e.price_cents / 100)},${String(e.price_cents % 100).padStart(2, '0')}`, // sem milhar: o validador não aceita "1.350,50"
+  };
+  const publish =
+    e.status === 'draft'
+      ? `<form method="post" action="/org/events/${esc(e.id)}/publish"><button type="submit">Publicar</button></form>`
+      : '';
+  const edit =
+    e.status === 'cancelled'
+      ? ''
+      : `<form method="post" action="/org/events/${esc(e.id)}">
+${eventFields(values)}
+<button type="submit">Salvar</button>
+</form>`;
+  return layout(
+    user,
+    e.name,
+    `${error(message)}
+<p>Situação: ${STATUS_LABEL[e.status]}</p>
+<p>${formatDateBr(e.starts_at)} em ${esc(e.venue)}, ${brl(e.price_cents)}, lotação ${e.capacity}</p>
+${publish}
+${edit}`,
+  );
+}
+
+function notFoundPage(user) {
+  return layout(user, 'Não encontrado', '<p>Página não encontrada.</p>');
 }
 
 function forbiddenPage(user) {
   return layout(user, 'Acesso negado', '<p>Esta área é só para organizadores.</p>');
 }
 
-module.exports = { esc, layout, loginPage, signupPage, homePage, orgPage, forbiddenPage };
+module.exports = { esc, layout, loginPage, signupPage, homePage, orgPage, eventPage, notFoundPage, forbiddenPage, toInputDate, formatDateBr, brl };
