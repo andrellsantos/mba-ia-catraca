@@ -127,6 +127,7 @@ describe('F3 compra', () => {
     const { http } = await newParticipant();
     assert.equal((await buy(http, ev.id, '4000000000000003')).status, 302);
     assert.equal((await buy(http, ev.id, '4000000000000003')).status, 302);
+    await hold(ev.id);
     const ts = await tickets(ev.id);
     assert.equal(ts.length, 2);
     assert.notEqual(ts[0].code, ts[1].code);
@@ -139,6 +140,7 @@ describe('F3 compra', () => {
     const p1 = await newParticipant();
     const p2 = await newParticipant();
     assert.equal((await buy(p1.http, ev.id, '4000000000000003')).status, 302);
+    await hold(ev.id);
 
     const page = await p2.http(`/events/${ev.id}`);
     assert.ok(page.body.includes('Ingressos esgotados'));
@@ -218,6 +220,7 @@ describe('F3 vagas disponíveis', () => {
     assert.ok(rows[0].includes('Vagas disponíveis: 1'));
 
     await buy(http, ev.id, '4000000000000003');
+    await hold(ev.id);
     rows = await linha();
     assert.equal(rows.length, 1);
     assert.ok(rows[0].includes('Ingressos esgotados'));
