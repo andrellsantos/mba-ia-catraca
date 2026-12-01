@@ -51,12 +51,11 @@ const MAX = { name: 200, email: 254, password: 200 };
 
 function register(app) {
   app.get('/health', (req, res) => res.type('text/plain').send('ok'));
-  app.get('/', (req, res) => res.send(views.homePage(currentUser(req))));
 
   app.get('/signup', (req, res) => res.send(views.signupPage(currentUser(req))));
   app.post('/signup', async (req, res) => {
     const body = req.body ?? {};
-    const name = field(body.name).trim();
+    const name = field(body.name).replace(/[\r\n]+/g, ' ').trim();
     const email = normalizeEmail(body.email);
     const password = field(body.password);
     const fail = (message) =>

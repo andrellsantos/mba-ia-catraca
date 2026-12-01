@@ -1,7 +1,7 @@
 const { describe, test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/db');
-const { toInputDate } = require('../src/views');
+const { toInputDate, formatDateBr } = require('../src/views');
 const { parsePrice, parseStart } = require('../src/events');
 
 const BASE = process.env.BASE_URL;
@@ -134,6 +134,20 @@ describe('F2 validação de eventos (R01)', () => {
     assert.equal(cadastro.status, 422);
     const login = await visitante('/login', { method: 'POST', form: { email: 'a\u0000@b.co', password: 'catraca123' } });
     assert.equal(login.status, 422);
+  });
+
+  test('quebra de linha em nome e local vira espaço; campo só com quebra de linha é vazio', async () => {
+    const a = await loggedIn('org.a@catraca.test');
+    const id = await create(a, { name: `Linha\r\n${TAG}\nB`, venue: `${VENUE}\nSala` });
+    const e = await row(id);
+    assert.equal(e.name, `Linha ${TAG} B`);
+    assert.equal(e.venue, `${VENUE} Sala`);
+    const vazio = await a('/org/events', { method: 'POST', form: valid({ name: '\r\n' }) });
+    assert.equal(vazio.status, 422);
+    assert.ok(vazio.body.includes('Informe o nome do evento.'));
+    const cadastro = await client()('/signup', { method: 'POST', form: { name: '\n', email: `q${Date.now()}@x.co`, password: 'catraca123' } });
+    assert.equal(cadastro.status, 422);
+    assert.ok(cadastro.body.includes('Informe o nome.'));
   });
 
   test('corpo ausente responde 422, não 500', async () => {
@@ -274,5 +288,84 @@ describe('F2 posse e acesso à área do organizador', () => {
     }
     assert.equal(await countEvents(), antes);
     assert.equal((await row(id)).status, 'draft');
+  });
+});
+
+describe('F2 vitrine e página pública', () => {
+  const publish = async (a, id) => assert.equal((await a(`/org/events/${id}/publish`, { method: 'POST' })).status, 302);
+  // Linhas de HTML da vitrine que citam o texto.
+  const lines = (body, text) => body.split('\n').filter((l) => l.includes(text));
+
+  test('rascunho fica fora da vitrine e da página pública; publicado entra', async () => {
+    const a = await loggedIn('org.a@catraca.test');
+    const visitante = client();
+    const nome = `Rascunho ${TAG}`;
+    const id = await create(a, { name: nome });
+    assert.equal(lines((await visitante('/')).body, nome).length, 0);
+    assert.equal((await visitante(`/events/${id}`)).status, 404);
+
+    await publish(a, id);
+    const vitrine = lines((await visitante('/')).body, nome);
+    assert.equal(vitrine.length, 1);
+    assert.ok(vitrine[0].includes(`href="/events/${id}"`));
+    assert.equal((await visitante(`/events/${id}`)).status, 200);
+  });
+
+  test('a linha da vitrine traz nome, data, local e preço; a página pública, os mesmos dados', async () => {
+    const a = await loggedIn('org.a@catraca.test');
+    const nome = `Dados ${TAG}`;
+    const id = await create(a, { name: nome, price: '1350,5', startsAt: at(24 * 40) });
+    await publish(a, id);
+    const data = (await row(id)).starts_at;
+    const dia = formatDateBr(data).slice(0, 10);
+    const [linha] = lines((await client()('/')).body, nome);
+    for (const parte of [nome, VENUE, 'R$ 1.350,50', dia]) assert.ok(linha.includes(parte), parte);
+    const pagina = (await client()(`/events/${id}`)).body;
+    for (const parte of [nome, VENUE, 'R$ 1.350,50', dia]) assert.ok(pagina.includes(parte), parte);
+  });
+
+  test('evento cancelado sai da vitrine e da página pública', async () => {
+    const a = await loggedIn('org.a@catraca.test');
+    const visitante = client();
+    const cancelado = await create(a, { name: `Cancelado ${TAG}` });
+    await publish(a, cancelado);
+    await pool.query("UPDATE events SET status = 'cancelled' WHERE id = $1", [cancelado]);
+    const { body } = await visitante('/');
+    assert.equal(lines(body, `Cancelado ${TAG}`).length, 0);
+    assert.equal((await visitante(`/events/${cancelado}`)).status, 404);
+  });
+
+  test('a vitrine ordena por data', async () => {
+    const a = await loggedIn('org.a@catraca.test');
+    const tarde = await create(a, { name: `Tarde ${TAG}`, startsAt: at(24 * 60) });
+    const cedo = await create(a, { name: `Cedo ${TAG}`, startsAt: at(24 * 50) });
+    await publish(a, tarde);
+    await publish(a, cedo);
+    const { body } = await client()('/');
+    assert.ok(body.indexOf(`Cedo ${TAG}`) < body.indexOf(`Tarde ${TAG}`));
+  });
+
+  test('id inexistente ou com byte NUL responde 404; nome é escapado na vitrine e na página', async () => {
+    const a = await loggedIn('org.a@catraca.test');
+    const visitante = client();
+    assert.equal((await visitante('/events/evt_inexistente')).status, 404);
+    assert.equal((await visitante('/events/a%00b')).status, 404);
+    const id = await create(a, { name: `<img src=x onerror=alert(1)> ${TAG}` });
+    await publish(a, id);
+    for (const path of ['/', `/events/${id}`]) {
+      const { body } = await visitante(path);
+      assert.ok(!body.includes('<img src=x'), path);
+      assert.ok(body.includes('&lt;img src=x onerror=alert(1)&gt;'), path);
+    }
+  });
+
+  test('o organizador B não vê o evento de A na lista nem recebe a página de gestão, mas o publicado é público', async () => {
+    const a = await loggedIn('org.a@catraca.test');
+    const b = await loggedIn('org.b@catraca.test');
+    const id = await create(a, { name: `Do A ${TAG}` });
+    await publish(a, id);
+    assert.ok(!(await b('/org')).body.includes(id));
+    assert.equal((await b(`/org/events/${id}`)).status, 404);
+    assert.equal((await b(`/events/${id}`)).status, 200);
   });
 });

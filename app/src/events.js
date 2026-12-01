@@ -7,7 +7,8 @@ const MAX_TEXT = 200;
 const OFFSET = '-03:00';
 
 // Campo ausente, repetido, de outro tipo ou com byte NUL (que o Postgres recusa) vira texto vazio: cai na validação, nunca em 500.
-const field = (v) => (typeof v === 'string' && !v.includes('\u0000') ? v.trim() : '');
+// Quebra de linha vira espaço, para nome e local ficarem numa linha só na vitrine.
+const field = (v) => (typeof v === 'string' && !v.includes('\u0000') ? v.replace(/[\r\n]+/g, ' ').trim() : '');
 
 // "100", "100,00" ou "100.00" em reais -> centavos inteiros, sem ponto flutuante; null se inválido.
 function parsePrice(text) {
@@ -66,10 +67,32 @@ async function ownEvents(ownerId) {
   return rows;
 }
 
+// Vitrine: todo evento publicado (rascunho e cancelado ficam de fora pelo status).
+async function showcase() {
+  const { rows } = await pool.query("SELECT * FROM events WHERE status = 'published' ORDER BY starts_at, id");
+  return rows;
+}
+
+async function publishedEvent(id) {
+  if (id.includes('\u0000')) return undefined; // o Postgres recusa NUL em texto; id assim não existe
+  const { rows } = await pool.query("SELECT * FROM events WHERE id = $1 AND status = 'published'", [id]);
+  return rows[0];
+}
+
 function register(app) {
   const notFound = (req, res) => res.status(404).send(views.notFoundPage(user(req)));
   const cancelled = (req, res, event) =>
     res.status(409).send(views.eventPage(user(req), event, { message: 'Evento cancelado não pode ser alterado.' }));
+
+  app.get('/', async (req, res) => {
+    res.send(views.homePage(user(req), await showcase()));
+  });
+
+  app.get('/events/:id', async (req, res) => {
+    const event = await publishedEvent(req.params.id);
+    if (!event) return notFound(req, res);
+    res.send(views.publicEventPage(user(req), event));
+  });
 
   app.get('/org', async (req, res) => {
     res.send(views.orgPage(user(req), { events: await ownEvents(req.session.userId) }));

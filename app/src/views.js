@@ -48,8 +48,20 @@ function signupPage(user, { message = '', name = '', email = '' } = {}) {
 </form>`);
 }
 
-function homePage(user) {
-  return layout(user, 'Eventos', '<p>Nenhum evento publicado.</p>');
+// Vitrine: uma linha de HTML por evento.
+function homePage(user, events = []) {
+  const items = events
+    .map(
+      (e) =>
+        `<li><a href="/events/${esc(e.id)}">${esc(e.name)}</a> ${formatDateBr(e.starts_at)} ${esc(e.venue)} ${brl(e.price_cents)}</li>`,
+    )
+    .join('\n');
+  return layout(user, 'Eventos', items ? `<ul>\n${items}\n</ul>` : '<p>Nenhum evento à venda.</p>');
+}
+
+// Página pública de um evento publicado.
+function publicEventPage(user, e) {
+  return layout(user, e.name, `<p>${formatDateBr(e.starts_at)} em ${esc(e.venue)}, ${brl(e.price_cents)}</p>`);
 }
 
 // Fuso fixo -03:00 (sem horário de verão): instante -> "AAAA-MM-DDTHH:mm" e "dd/mm/aaaa HH:mm".
@@ -135,4 +147,4 @@ function forbiddenPage(user) {
   return layout(user, 'Acesso negado', '<p>Esta área é só para organizadores.</p>');
 }
 
-module.exports = { esc, layout, loginPage, signupPage, homePage, orgPage, eventPage, notFoundPage, forbiddenPage, toInputDate, formatDateBr, brl };
+module.exports = { esc, layout, loginPage, signupPage, homePage, publicEventPage, orgPage, eventPage, notFoundPage, forbiddenPage, toInputDate, formatDateBr, brl };
