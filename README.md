@@ -21,7 +21,7 @@ Na raiz do repositório:
 ## Endereços
 
 - Produto (`$WEB`): `http://localhost:4310`
-- API de parceiros (`$API`): `http://localhost:4310/api/partner` (mesma origem do produto).
+- API de parceiros (`$API`): `http://localhost:4310` (mesma origem do produto). As rotas ficam sob `$API/api/partner/...`: `GET $API/api/partner/events`, `POST $API/api/partner/events/<id>/purchases` e `GET $API/api/partner/tickets/<id>`.
 
 ## Credenciais
 
@@ -32,7 +32,7 @@ A seed cria estas contas (definidas em `app/src/seed.js`); o valor da API é o p
 - Participante: `participante@catraca.test`, senha `catraca123`
 - Chave de parceiro (cabeçalho `X-Api-Key`): `catraca-parceiro-demo`
 
-Nas chamadas à API: `KEY=catraca-parceiro-demo` e `curl -H "X-Api-Key: $KEY" $API/events`.
+Nas chamadas à API: `KEY=catraca-parceiro-demo` e `curl -H "X-Api-Key: $KEY" $API/api/partner/events`.
 
 ## Mapa dos artefatos
 
@@ -40,6 +40,7 @@ Nas chamadas à API: `KEY=catraca-parceiro-demo` e `curl -H "X-Api-Key: $KEY" $A
 |---|---|
 | PRD (features, grafo, waves, critérios de aceite) | [docs/prd.md](docs/prd.md) |
 | Estado das features e relatório mais recente de cada uma | [docs/estado.json](docs/estado.json) |
+| Registro do fluxo final do avaliador, executado num clone limpo | [docs/fluxo-final.md](docs/fluxo-final.md) |
 | F1 Fundação e contas | [docs/features/f1-fundacao/](docs/features/f1-fundacao/) |
 | F2 Eventos e vitrine | [docs/features/f2-eventos/](docs/features/f2-eventos/) |
 | F3 Compra e gateway | [docs/features/f3-compra/](docs/features/f3-compra/) |
@@ -85,7 +86,7 @@ Sobre a folga dos tempos: no pior caso o servidor leva 4,0 s mais até 0,1 s do 
 
 ### Isolamento da avaliação
 
-Quem implementa não avalia. Cada feature é avaliada pelo subagente definido em `.claude/agents/avaliador.md`: um subagente novo, de contexto vazio, cuja entrada é só o caminho do contrato e o SHA do commit. Ele cria uma worktree limpa desse SHA, sobe o produto numa porta e num projeto compose próprios (`CATRACA_PORT=4319`, `COMPOSE_PROJECT_NAME=catraca-aval`), executa cada item do contrato e grava um relatório novo com um veredito por item; não edita código. Cada relatório registra ferramenta, modelo (`claude-sonnet-5-5` nos cinco que existem hoje), commit avaliado e a forma de isolamento, e é commitado sozinho, sem edição posterior; se um item reprova, corrige-se o código e uma nova avaliação gera outro arquivo.
+Quem implementa não avalia. Cada feature é avaliada pelo subagente definido em `.claude/agents/avaliador.md`: um subagente novo, de contexto vazio, cuja entrada é só o caminho do contrato e o SHA do commit. Ele cria uma worktree limpa desse SHA, sobe o produto numa porta e num projeto compose próprios (`CATRACA_PORT=4319`, `COMPOSE_PROJECT_NAME=catraca-aval`), executa cada item do contrato e grava um relatório novo com um veredito por item; não edita código. Cada relatório registra ferramenta, modelo (`claude-sonnet-5-5` em todos os relatórios), commit avaliado e a forma de isolamento, e é commitado sozinho, sem edição posterior; se um item reprova, corrige-se o código e uma nova avaliação gera outro arquivo.
 
 O desenvolvimento foi feito com Claude Code em sessões distintas: a implementação e a avaliação não compartilham sessão, e F4 e F5 foram implementadas em sessões separadas, cada uma na sua branch. O mesmo modelo implementa e avalia; o isolamento é de contexto e de entrada (contrato mais SHA, checkout limpo), não de modelo, e isso é uma limitação.
 

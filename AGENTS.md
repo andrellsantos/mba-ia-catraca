@@ -36,6 +36,7 @@ Na raiz do repositório, com Docker (Compose v2), Git, Node 22, `curl` e Bash. N
 |---|---|---|
 | PRD | `docs/prd.md` | Features, grafo de dependências, waves, critérios de aceite (`F2-AC03`, cross-feature `XF-01`) e fora de escopo |
 | Estado | `docs/estado.json` | Status e relatório mais recente de cada feature |
+| Fluxo final | `docs/fluxo-final.md` | Registro do fluxo do avaliador executado num clone limpo, com os itens de pós-integração |
 | F1 Fundação e contas | `docs/features/f1-fundacao/` | `spec.md`, `plano.md`, `contrato.md`, `relatorios/` |
 | F2 Eventos e vitrine | `docs/features/f2-eventos/` | idem |
 | F3 Compra e gateway | `docs/features/f3-compra/` | idem |
