@@ -67,6 +67,18 @@ describe('F4 autenticação', () => {
     const ticket = await api('GET', '/tickets/tkt_inexistente', { key: null });
     assert.deepEqual([ticket.status, ticket.json], [401, { error: 'unauthorized' }]);
   });
+
+  test('401 vem antes de formulário grande, e rota fora do contrato é 404 em JSON', async () => {
+    const grande = await api('POST', '/events/x/purchases', { key: 'errada', body: `a=${'x'.repeat(300 * 1024)}`, type: 'application/x-www-form-urlencoded' });
+    assert.deepEqual([grande.status, grande.text], [401, '{"error":"unauthorized"}']);
+    for (const [method, path] of [['GET', '/nada'], ['DELETE', '/events'], ['PUT', '/tickets/x']]) {
+      const sem = await api(method, path, { key: null });
+      assert.deepEqual([sem.status, sem.text], [401, '{"error":"unauthorized"}'], `${method} ${path} sem chave`);
+      const com = await api(method, path);
+      assert.deepEqual([com.status, com.text], [404, '{"error":"not_found"}'], `${method} ${path} com chave`);
+      assert.match(com.type, /^application\/json/);
+    }
+  });
 });
 
 describe('F4 listagem de eventos', () => {
@@ -133,7 +145,7 @@ describe('F4 compra', () => {
     const corpos = [
       {}, { buyerEmail: bons.buyerEmail }, { cardNumber: bons.cardNumber },
       { ...bons, buyerEmail: 'ana' }, { ...bons, buyerEmail: 'ana@' }, { ...bons, buyerEmail: '' },
-      { ...bons, buyerEmail: 'a b@example.com' }, { ...bons, buyerEmail: `${'a'.repeat(250)}@example.com` }, { ...bons, buyerEmail: 42 },
+      { ...bons, buyerEmail: 'a b@example.com' }, { ...bons, buyerEmail: 'a\u0000@b.co' },{ ...bons, buyerEmail: `${'a'.repeat(250)}@example.com` }, { ...bons, buyerEmail: 42 },
       { ...bons, cardNumber: '123' }, { ...bons, cardNumber: '400000000000000' }, { ...bons, cardNumber: '40000000000000011' },
       { ...bons, cardNumber: 'abcd000000000001' }, { ...bons, cardNumber: 4000000000000001 }, { ...bons, cardNumber: '4000000000000001\n' },
       [], null,

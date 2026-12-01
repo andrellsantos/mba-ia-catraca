@@ -5,7 +5,8 @@ const pool = require('./db');
 const { purchase, showcase } = require('./purchases');
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest();
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// NUL fica de fora do e-mail: o Postgres recusa em texto e a resposta viraria 500.
+const EMAIL = /^[^\s@\u0000]+@[^\s@\u0000]+\.[^\s@\u0000]+$/;
 
 // SHA-256 dos dois lados: timingSafeEqual exige tamanhos iguais e o tempo não depende de onde a chave difere.
 function requireKey(req, res, next) {
@@ -33,7 +34,7 @@ function register(app) {
   });
 
   router.post('/events/:id/purchases', async (req, res) => {
-    // O urlencoded global do app também preenche req.body: só vale corpo que chegou como JSON.
+    // Só vale corpo que chegou como JSON.
     if (!req.is('application/json') || !validBody(req.body)) return res.status(422).json({ error: 'invalid_request' });
     const { error, ticket } = await purchase({ eventId: req.params.id, buyerEmail: req.body.buyerEmail, cardNumber: req.body.cardNumber });
     if (ticket) return res.status(202).json({ ticketId: ticket.id, code: ticket.code, status: ticket.status });
@@ -49,6 +50,9 @@ function register(app) {
     if (!t) return res.status(404).json({ error: 'ticket_not_found' });
     res.json({ ticketId: t.id, code: t.code, eventId: t.event_id, status: t.status, checkedIn: t.checked_in });
   });
+
+  // Rota ou método fora do contrato: JSON também (a chave já foi conferida acima).
+  router.use((req, res) => res.status(404).json({ error: 'not_found' }));
 
   // Erro do parser de corpo (JSON malformado, grande demais...) é entrada do cliente: 422. O resto é 500 sem detalhe no corpo.
   router.use((err, req, res, next) => {
