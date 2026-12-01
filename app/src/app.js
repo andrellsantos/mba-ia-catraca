@@ -21,5 +21,6 @@ app.use(
 require('./auth').register(app);
 require('./events').register(app);
 require('./purchases').register(app);
+require('./operations').register(app);
 
 module.exports = app;
