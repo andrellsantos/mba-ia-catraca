@@ -4,6 +4,6 @@
     { "id": "F2", "nome": "Eventos do organizador e vitrine", "wave": 2, "status": "concluida", "relatorio": "docs/features/f2-eventos/relatorios/2026-12-01T0609-49ef067.md" },
     { "id": "F3", "nome": "Compra e gateway", "wave": 3, "status": "concluida", "relatorio": "docs/features/f3-compra/relatorios/2026-12-01T0704-7b6bccb.md" },
     { "id": "F4", "nome": "API de parceiros", "wave": 4, "status": "pendente", "relatorio": null },
-    { "id": "F5", "nome": "Operação do evento", "wave": 4, "status": "pendente", "relatorio": null }
+    { "id": "F5", "nome": "Operação do evento", "wave": 4, "status": "concluida", "relatorio": "docs/features/f5-operacao/relatorios/2026-12-01T1840-ae4ddda.md" }
   ]
 }
