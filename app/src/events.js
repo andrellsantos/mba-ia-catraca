@@ -117,11 +117,38 @@ function register(app) {
     const v = validate(req.body);
     if (!v.data) return res.status(422).send(views.eventPage(user(req), event, { message: v.message, form: v.form }));
     const { name, startsAt, venue, capacity, priceCents } = v.data;
-    await pool.query(
-      `UPDATE events SET name = $3, starts_at = $4, venue = $5, capacity = $6, price_cents = $7
-       WHERE id = $1 AND owner_id = $2`,
-      [event.id, req.session.userId, name, startsAt, venue, capacity, priceCents],
-    );
+
+    // Mesma trava de evento que a compra: a contagem de vagas ocupadas vale até o COMMIT, sem corrida edição x compra.
+    const client = await pool.connect();
+    let locked, occupied;
+    try {
+      await client.query('BEGIN');
+      ({ rows: [locked] } = await client.query('SELECT * FROM events WHERE id = $1 AND owner_id = $2 FOR UPDATE', [event.id, req.session.userId]));
+      if (locked.status !== 'cancelled') {
+        ({ rows: [{ occupied }] } = await client.query(
+          "SELECT count(*)::int AS occupied FROM tickets WHERE event_id = $1 AND status IN ('pending', 'confirmed')",
+          [event.id],
+        ));
+        if (capacity >= occupied) {
+          await client.query(
+            'UPDATE events SET name = $2, starts_at = $3, venue = $4, capacity = $5, price_cents = $6 WHERE id = $1',
+            [event.id, name, startsAt, venue, capacity, priceCents],
+          );
+        }
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    if (locked.status === 'cancelled') return cancelled(req, res, locked);
+    if (capacity < occupied) {
+      const message = `A lotação não pode ficar abaixo das vagas ocupadas (${occupied}).`;
+      return res.status(422).send(views.eventPage(user(req), locked, { message, form: v.form }));
+    }
     res.redirect(302, `/org/events/${event.id}`);
   });
 
