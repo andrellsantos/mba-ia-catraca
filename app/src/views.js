@@ -7,7 +7,8 @@ function esc(value) {
 
 function header(user) {
   if (!user) return '<a href="/login">Entrar</a> <a href="/signup">Cadastrar</a>';
-  const org = user.role === 'organizer' ? '<a href="/org">Área do organizador</a> ' : '';
+  const org =
+    user.role === 'organizer' ? '<a href="/org">Área do organizador</a> ' : '<a href="/me/tickets">Meus ingressos</a> ';
   return `${org}<span>${esc(user.name)}</span> <form method="post" action="/logout" style="display:inline"><button type="submit">Sair</button></form>`;
 }
 
@@ -53,15 +54,42 @@ function homePage(user, events = []) {
   const items = events
     .map(
       (e) =>
-        `<li><a href="/events/${esc(e.id)}">${esc(e.name)}</a> ${formatDateBr(e.starts_at)} ${esc(e.venue)} ${brl(e.price_cents)}</li>`,
+        `<li><a href="/events/${esc(e.id)}">${esc(e.name)}</a> ${formatDateBr(e.starts_at)} ${esc(e.venue)} ${brl(e.price_cents)} ${seatsText(e)}</li>`,
     )
     .join('\n');
   return layout(user, 'Eventos', items ? `<ul>\n${items}\n</ul>` : '<p>Nenhum evento à venda.</p>');
 }
 
-// Página pública de um evento publicado.
-function publicEventPage(user, e) {
-  return layout(user, e.name, `<p>${formatDateBr(e.starts_at)} em ${esc(e.venue)}, ${brl(e.price_cents)}</p>`);
+// Vagas de um evento (`seats` vem de availableSeats): o número, ou o aviso de esgotado.
+const seatsText = (e) => (e.seats > 0 ? `Vagas disponíveis: ${e.seats}` : 'Ingressos esgotados');
+
+// Página pública de um evento publicado, com o formulário de compra enquanto houver vaga.
+function publicEventPage(user, e, { message = '' } = {}) {
+  const purchase =
+    e.seats > 0
+      ? `<form method="post" action="/events/${esc(e.id)}/purchase">
+<label>Número do cartão <input name="cardNumber" inputmode="numeric" autocomplete="off" required></label>
+<button type="submit">Comprar</button>
+</form>`
+      : '';
+  return layout(
+    user,
+    e.name,
+    `<p>${formatDateBr(e.starts_at)} em ${esc(e.venue)}, ${brl(e.price_cents)}</p>
+<p>${seatsText(e)}</p>
+${error(message)}
+${purchase}`,
+  );
+}
+
+const TICKET_LABEL = { pending: 'pendente', confirmed: 'confirmado', declined: 'recusado', cancelled: 'cancelado', refunded: 'estornado' };
+
+// "Meus ingressos": uma linha por ingresso; os rótulos de status só aparecem nelas.
+function ticketsPage(user, tickets = []) {
+  const items = tickets
+    .map((t) => `<li>${esc(t.event_name)} ${TICKET_LABEL[t.status]} ${esc(t.code)} ${brl(t.price_cents)}</li>`)
+    .join('\n');
+  return layout(user, 'Meus ingressos', items ? `<ul>\n${items}\n</ul>` : '<p>Você ainda não comprou ingressos.</p>');
 }
 
 // Fuso fixo -03:00 (sem horário de verão): instante -> "AAAA-MM-DDTHH:mm" e "dd/mm/aaaa HH:mm".
@@ -143,8 +171,8 @@ function notFoundPage(user) {
   return layout(user, 'Não encontrado', '<p>Página não encontrada.</p>');
 }
 
-function forbiddenPage(user) {
-  return layout(user, 'Acesso negado', '<p>Esta área é só para organizadores.</p>');
+function forbiddenPage(user, message = 'Esta área é só para organizadores.') {
+  return layout(user, 'Acesso negado', `<p>${esc(message)}</p>`);
 }
 
-module.exports = { esc, layout, loginPage, signupPage, homePage, publicEventPage, orgPage, eventPage, notFoundPage, forbiddenPage, toInputDate, formatDateBr, brl };
+module.exports = { esc, layout, loginPage, signupPage, homePage, publicEventPage, ticketsPage, orgPage, eventPage, notFoundPage, forbiddenPage, toInputDate, formatDateBr, brl };

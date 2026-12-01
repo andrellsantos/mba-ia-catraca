@@ -1,6 +1,8 @@
 const crypto = require('node:crypto');
 const pool = require('./db');
 const views = require('./views');
+const { currentUser } = require('./auth');
+const { showcase, publishedEvent } = require('./purchases');
 
 const INT4_MAX = 2147483647;
 const MAX_TEXT = 200;
@@ -53,7 +55,8 @@ function validate(body) {
   return { form, data: { name: form.name, startsAt, venue: form.venue, capacity, priceCents } };
 }
 
-const user = (req) => req.session;
+// O cookie-session sempre devolve um objeto; as páginas esperam null para visitante.
+const user = currentUser;
 
 // Posse: só o dono acessa; quem não é dono recebe o mesmo 404 de evento inexistente.
 async function ownEvent(id, ownerId) {
@@ -65,18 +68,6 @@ async function ownEvent(id, ownerId) {
 async function ownEvents(ownerId) {
   const { rows } = await pool.query('SELECT * FROM events WHERE owner_id = $1 ORDER BY starts_at, id', [ownerId]);
   return rows;
-}
-
-// Vitrine: todo evento publicado (rascunho e cancelado ficam de fora pelo status).
-async function showcase() {
-  const { rows } = await pool.query("SELECT * FROM events WHERE status = 'published' ORDER BY starts_at, id");
-  return rows;
-}
-
-async function publishedEvent(id) {
-  if (id.includes('\u0000')) return undefined; // o Postgres recusa NUL em texto; id assim não existe
-  const { rows } = await pool.query("SELECT * FROM events WHERE id = $1 AND status = 'published'", [id]);
-  return rows[0];
 }
 
 function register(app) {

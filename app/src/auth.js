@@ -108,4 +108,4 @@ function register(app) {
   app.use('/org', requireOrganizer);
 }
 
-module.exports = { hashPassword, verifyPassword, requireOrganizer, requireParticipant, register };
+module.exports = { hashPassword, verifyPassword, currentUser, requireOrganizer, requireParticipant, register };

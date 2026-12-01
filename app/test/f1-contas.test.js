@@ -30,7 +30,10 @@ function client() {
 }
 
 const login = (http, email, password = 'catraca123') => http('/login', { method: 'POST', form: { email, password } });
-const countUsers = async () => Number((await pool.query('SELECT count(*) FROM users')).rows[0].count);
+// Só as contas da seed: os testes de outras features cadastram participantes ao mesmo tempo, no mesmo banco.
+const SEED_EMAILS = ['org.a@catraca.test', 'org.b@catraca.test', 'participante@catraca.test'];
+const countUsers = async () =>
+  Number((await pool.query('SELECT count(*) FROM users WHERE email = ANY($1)', [SEED_EMAILS])).rows[0].count);
 
 after(() => pool.end());
 
@@ -39,9 +42,7 @@ test('a seed roda de novo sem erro e sem duplicar usuários', async () => {
   await seed();
   await seed();
   assert.equal(await countUsers(), antes);
-  const emails = ['org.a@catraca.test', 'org.b@catraca.test', 'participante@catraca.test'];
-  const contas = await pool.query('SELECT count(*) FROM users WHERE email = ANY($1)', [emails]);
-  assert.equal(Number(contas.rows[0].count), 3);
+  assert.equal(await countUsers(), 3);
 });
 
 test('as três contas da seed entram', async () => {
