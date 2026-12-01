@@ -60,11 +60,13 @@ As quatro contagens e a receita saem de uma só consulta (`count(*) FILTER (...)
 Síncrono, em uma transação:
 
 1. Trava o evento do dono (`FOR UPDATE`). Não encontrado: `404`. Estado diferente de `published`: `409` (rascunho nunca foi publicado; cancelado não tem volta).
-2. `UPDATE events SET status = 'cancelled'`.
+2. Trava os ingressos `confirmed` e `pending` do evento em ordem de `id` (`SELECT id FROM tickets WHERE event_id = $1 AND status IN ('confirmed', 'pending') ORDER BY id FOR UPDATE`) e atualiza o evento para `cancelled` (`UPDATE events SET status = 'cancelled'`).
 3. `UPDATE tickets SET status = CASE status WHEN 'confirmed' THEN 'refunded' ELSE 'cancelled' END WHERE event_id = $1 AND status IN ('confirmed', 'pending')`.
 4. Confirma a transação e responde `302`.
 
 Quando a resposta chega, os ingressos já estão estornados e cancelados: o requisito admite até 10 segundos e este desenho usa 0, sem tarefa em segundo plano. `refunded` é só um status: nenhuma chamada ao gateway acontece, e `checked_in` não é alterado (o painel deixa de contar o ingresso em Check-ins porque ele deixou de estar confirmado).
+
+Deadlock: o laço de F3 (`settleDue`) trava os pendentes vencidos também em ordem de `id` (`SELECT id ... ORDER BY id FOR UPDATE` dentro do mesmo comando, seguido do `UPDATE`), a mesma ordem do cancelamento; com a ordem física que o `UPDATE` direto usava, os dois se travavam em ordens opostas. Mesmo assim, se o PostgreSQL abortar a transação do cancelamento com `40P01`, ela é refeita, até 3 tentativas no total; só um terceiro `40P01` seguido chega ao organizador como erro `500` (a transação é desfeita e o evento continua publicado). Em estresse real (70 rodadas de cancelamento de 300 ingressos com 4 liquidantes concorrentes) a ordem antiga deu 8 deadlocks e uma resposta `500`; com a ordem única deu 0 deadlocks e 70 respostas `302`. Isso é uma medição, não uma garantia.
 
 Resposta tardia do gateway: o laço de F3 atualiza só `WHERE status = 'pending' AND gateway_due_at <= now()`. Ingresso cancelado ou estornado nunca é tocado, qualquer que seja o instante da resposta; e quando o laço e o cancelamento disputam a mesma linha, o PostgreSQL reavalia a condição depois do bloqueio: se o laço confirmou primeiro, o cancelamento estorna; se o cancelamento veio primeiro, o laço não encontra mais o ingresso pendente. A compra que disputa o evento com o cancelamento também é serializada pela trava: ou entra antes (e é convertida) ou chega depois e recebe `event_not_available`.
 
@@ -86,5 +88,5 @@ Rodam com `GATEWAY_DELAY_SCALE=0.05`. O que depende dos atrasos reais é provado
 |---|---|
 | `F5 check-in` | `cinco mensagens de check-in na ordem de R10`; `código de outro evento em evento cancelado é inválido`; `estornado em evento cancelado mostra Evento cancelado`; `código aceito sem diferenciar maiúsculas e sem espaços nas pontas`; `check-ins simultâneos liberam a entrada uma vez só` |
 | `F5 painel` | `seis métricas batem com o estado dos ingressos`; `receita usa o preço de cada compra (R$ 350,00)`; `evento cancelado mostra vagas 0 e receita R$ 0,00` |
-| `F5 cancelamento` | `confirmados viram estornados e pendentes viram cancelados`; `resposta tardia do gateway não altera ingresso cancelado` (compra 0003, cancelamento antes do vencimento, espera passar o vencimento); `só evento publicado pode ser cancelado`; `edição e publicação de evento cancelado são rejeitadas`; `compra concorrente com o cancelamento`; `laço do gateway e cancelamento com vários pendentes vencendo juntos` (4 compras vencendo no mesmo instante, 10 repetições, sem deadlock) |
+| `F5 cancelamento` | `confirmados viram estornados e pendentes viram cancelados`; `resposta tardia do gateway não altera ingresso cancelado` (compra 0003, cancelamento antes do vencimento, espera passar o vencimento); `só evento publicado pode ser cancelado`; `edição e publicação de evento cancelado são rejeitadas`; `compra concorrente com o cancelamento`; `laço do gateway e cancelamento com vários pendentes vencendo juntos` (4 compras mais 300 pendentes vencendo no mesmo instante, 12 repetições com 4 liquidantes `settleDue` concorrentes; confere `302` em todas e que `pg_stat_database.deadlocks` não aumentou) |
 | `F5 acesso` | `outro organizador recebe 404 em check-in, painel e cancelamento`; `participante recebe 403 e visitante 302` |
