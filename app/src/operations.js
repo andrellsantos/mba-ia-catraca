@@ -38,6 +38,7 @@ async function panel(event) {
 async function withOwnEvent(eventId, ownerId, fn) {
   if (eventId.includes('\u0000')) return undefined; // o Postgres recusa NUL em texto; id assim não existe
   const client = await pool.connect();
+  let broken; // se o ROLLBACK falhar, a conexão é descartada em vez de voltar ao pool
   try {
     await client.query('BEGIN');
     const { rows } = await client.query('SELECT * FROM events WHERE id = $1 AND owner_id = $2 FOR UPDATE', [eventId, ownerId]);
@@ -45,10 +46,10 @@ async function withOwnEvent(eventId, ownerId, fn) {
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch((e) => { broken = e; });
     throw err;
   } finally {
-    client.release();
+    client.release(broken);
   }
 }
 
@@ -89,13 +90,15 @@ function cancelOnce(eventId, ownerId) {
   });
 }
 
-// Se o PostgreSQL abortar a transação por deadlock (40P01), repete uma vez.
+// Se o PostgreSQL abortar a transação por deadlock (40P01), tenta de novo, até 3 tentativas no total.
+// A ordem única de travas (aqui e em settleDue) é o que evita o deadlock; a repetição é só a rede de segurança.
 async function cancelEvent(eventId, ownerId) {
-  try {
-    return await cancelOnce(eventId, ownerId);
-  } catch (err) {
-    if (err.code !== '40P01') throw err;
-    return cancelOnce(eventId, ownerId);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await cancelOnce(eventId, ownerId);
+    } catch (err) {
+      if (err.code !== '40P01' || attempt >= 3) throw err;
+    }
   }
 }
 

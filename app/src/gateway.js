@@ -21,11 +21,16 @@ function decide(cardNumber) {
 
 // Aplica de uma vez todas as respostas vencidas. `status = 'pending'` torna inofensiva a resposta que chega
 // depois de o ingresso ter sido cancelado ou estornado: essa linha nem entra no UPDATE.
+// As linhas são travadas em ordem de id, a mesma do cancelamento de evento: ordens opostas gerariam deadlock.
 async function settleDue() {
   await pool.query(
-    `UPDATE tickets
+    `WITH due AS (
+       SELECT id FROM tickets WHERE status = 'pending' AND gateway_due_at <= now() ORDER BY id FOR UPDATE
+     )
+     UPDATE tickets
         SET status = CASE gateway_result WHEN 'approved' THEN 'confirmed' ELSE 'declined' END
-      WHERE status = 'pending' AND gateway_due_at <= now()`,
+       FROM due
+      WHERE tickets.id = due.id AND tickets.status = 'pending'`,
   );
 }
 
