@@ -41,7 +41,7 @@ Aplicada igual na criação e na edição, antes de gravar; a primeira falha enc
 | `capacity` | inteiro, mínimo 1 | `A lotação precisa ser um número inteiro de pelo menos 1.` |
 | `price` | formato aceito e maior que zero | `Informe um preço em reais maior que zero.` |
 
-Falha: status 422, mesma página com a mensagem e os valores digitados; nada é gravado. A regra de F3 (lotação não pode ficar abaixo das vagas ocupadas) é acrescentada à edição na própria F3.
+Falha: status 422, mesma página com a mensagem e os valores digitados; nada é gravado. A regra de F3 (lotação não pode ficar abaixo das vagas ocupadas) já está na edição de `events.js`, dentro de uma transação que trava o evento (`FOR UPDATE`); ver a spec de F3.
 
 ## Rotas
 
@@ -59,10 +59,10 @@ Ordem das guardas em `/org*`: primeiro `requireOrganizer` de F1 (visitante 302 p
 
 Posse (R13): toda leitura e escrita de evento na área de organizador usa `WHERE id = $1 AND owner_id = $2`. Quando não encontra, a resposta é um 404 genérico que não ecoa nome, local nem número algum. Vale para a página de gestão e para cada `POST`, de modo que o endereço direto do evento de outro organizador não exibe nem altera nada.
 
-Edição e publicação de evento `cancelled` são recusadas no servidor com 409 (guarda numa função compartilhada); a prova é de F5.
+Edição e publicação de evento `cancelled` são recusadas no servidor com 409 (a mesma resposta, definida em `events.js`, serve às duas rotas; a edição confere o status de novo depois de tomar a trava do evento); a prova é de F5.
 
 ## Estrutura
 
-`app/src/events.js` (consultas e validação), registrado em `app/src/app.js` por `register(app)` como os demais módulos; páginas de F2 em `app/src/views.js`; testes em `app/test/f2-*.test.js`, com `describe('F2 ...')` para que apareçam nos gates.
+`app/src/events.js` tem a validação (R01), as consultas de posse (`ownEvent`, `ownEvents`) e todas as rotas da tabela acima (vitrine, página pública, `/org*`); é registrado em `app/src/app.js` por `register(app)` como os demais módulos. As consultas de leitura pública (`showcase` e `publishedEvent`) ficam em `app/src/purchases.js`, porque trazem as vagas calculadas por `availableSeats` (F3), e `events.js` as importa. Páginas em `app/src/views.js`; testes em `app/test/f2-*.test.js`, com `describe('F2 ...')` para que apareçam nos gates.
 
 Testes: data passada na criação e na edição, lotação 0, preço 0, campo faltando, os três formatos de preço, rascunho por padrão, rascunho fora da vitrine e publicado dentro, organizador B recebe 404 na URL de A (leitura, edição e publicação) e não vê o evento na lista, participante 403, visitante 302.

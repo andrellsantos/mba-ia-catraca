@@ -66,7 +66,7 @@ A vitrine (`GET /`) também usa `availableSeats`: cada evento ocupa uma linha de
 
 As faixas ficam dentro dos 2 a 5 s e dos 30 a 40 s exigidos, com margem para o laço e para quem observa o resultado (conta abaixo).
 
-- A resposta não é uma chamada em andamento: o resultado e o instante já foram gravados na compra. Um laço `setInterval` de 100 ms, iniciado no boot do app, executa uma única instrução:
+- A resposta não é uma chamada em andamento: o resultado e o instante já foram gravados na compra. O laço (`startGatewayLoop`, um `setInterval` de 100 ms) é iniciado por `server.js` no boot e parado no `SIGTERM` e no `SIGINT`; quem apenas carrega os módulos (os testes) não ganha laço. Um tique que ainda não terminou não empilha outro por cima, e uma falha de conexão é registrada uma vez e tentada de novo no tique seguinte. Cada tique executa uma única instrução (`settleDue`):
 
 ```
 UPDATE tickets
@@ -76,7 +76,7 @@ UPDATE tickets
 
 Consequências do desenho:
 
-- **Folga dos tempos.** Estimativa de pior caso, medida de quem observa (o `curl` do contrato, que consulta "Meus ingressos" a cada 0,1 s): faixa rápida, 4000 ms de atraso, mais até 100 ms do laço, mais cerca de 190 ms até o observador ver o rótulo (0,1 s de espera mais o `curl`, valor visto num servidor de teste local em Git Bash), mais cerca de 60 ms entre o início do `curl` da compra e o `created_at`: cerca de 4350 ms contra o limite de 5000 ms, folga de cerca de 650 ms. Faixa lenta: 38000 + 100 + 190 + 60, cerca de 38350 ms contra 40000 ms, folga de cerca de 1650 ms (e de 2000 ms do atraso puro até o fim dos 30 a 40 s). Os limites dos itens cronometrados são os do requisito (5000 e 40000 ms); o produto de pé pode medir mais que a estimativa (carga da máquina) e os itens dizem como ler isso. A medição real é a dos itens cronometrados do contrato, que não foram executados contra um produto.
+- **Folga dos tempos.** Estimativa de pior caso, medida de quem observa (o `curl` do contrato, que consulta "Meus ingressos" a cada 0,1 s): faixa rápida, 4000 ms de atraso, mais até 100 ms do laço, mais cerca de 190 ms até o observador ver o rótulo (0,1 s de espera mais o `curl`, valor visto num servidor de teste local em Git Bash), mais cerca de 60 ms entre o início do `curl` da compra e o `created_at`: cerca de 4350 ms contra o limite de 5000 ms, folga de cerca de 650 ms. Faixa lenta: 38000 + 100 + 190 + 60, cerca de 38350 ms contra 40000 ms, folga de cerca de 1650 ms (e de 2000 ms do atraso puro até o fim dos 30 a 40 s). Os limites dos itens cronometrados são os do requisito (5000 e 40000 ms); o produto de pé pode medir mais que a estimativa (carga da máquina) e os itens dizem como ler isso. Medido contra o produto no modo padrão: a confirmação do cartão 0001 apareceu entre 2,2 s e 4,0 s, com pior caso de 4043 ms sob carga de 20 compras simultâneas (folga de cerca de 19 % sobre o limite de 5 s); a recusa apareceu em cerca de 2,5 s; a aprovação e a recusa tardias (0003 e 0004) apareceram entre 32 s e 38 s. A prova dos itens cronometrados continua sendo a execução deles, do contrato, contra o produto.
 - **Sem fila serial.** Uma única instrução resolve todos os ingressos vencidos de uma vez, então 30 ingressos que vencem juntos não se enfileiram.
 - **Resposta tardia inofensiva.** A cláusula `status = 'pending'` faz a instrução não tocar em ingresso que já deixou de estar pendente (cancelado ou estornado por F5, ou resolvido antes). Não existe "callback" que possa chegar atrasado e sobrescrever o status.
 - **Estado no banco.** O resultado e o instante moram na linha do ingresso, não em memória do processo. A intenção é que um reinício do app não perca ingressos pendentes (o laço volta a resolvê-los); isso é consequência do desenho e não é coberto por item do contrato.
@@ -86,19 +86,19 @@ Consequências do desenho:
 
 ## Regras de F2 estendidas aqui (R03)
 
-- **Lotação.** A edição de F2 passa a tomar a mesma trava `FOR UPDATE` do evento, conta os ingressos `pending` e `confirmed` e rejeita (422, `A lotação não pode ficar abaixo das vagas ocupadas (N).`) uma nova lotação menor que `N`. Igual a `N` e maior são aceitas. Ingresso recusado não conta.
+- **Lotação.** Depois da posse (404), da recusa de evento cancelado (409) e da validação R01 (422), a edição de `events.js` abre uma transação, toma a mesma trava `FOR UPDATE` do evento (a leitura trava `WHERE id = $1 AND owner_id = $2`), confere de novo se o evento não foi cancelado, conta os ingressos `pending` e `confirmed` e só grava se a nova lotação não for menor que `N`; do contrário confirma sem alterar nada e responde 422 com `A lotação não pode ficar abaixo das vagas ocupadas (N).`. Igual a `N` e maior são aceitas. Ingresso recusado não conta. O teste de edições e compras simultâneas confere que a lotação nunca fica abaixo das vagas ocupadas.
 - **Preço vigente.** O ingresso grava `price_cents` do evento no instante da compra; editar o preço do evento depois não altera ingressos já criados.
 
 ## Estrutura
 
-`app/src/purchases.js` (`purchase`, `availableSeats`), `app/src/gateway.js` (`decide`, o laço, `startGatewayLoop`, chamado em `server.js`), rotas e páginas em `app/src/app.js` e `app/src/views.js`, regra de lotação em `app/src/events.js`. Testes em `app/test/f3-*.test.js`, com os nomes abaixo (o contrato procura estes nomes na saída dos gates):
+`app/src/purchases.js`: `purchase`, `availableSeats`, as consultas `showcase` e `publishedEvent` (que `events.js` usa na vitrine e na página pública, `GET /` e `GET /events/:id`) e as rotas `POST /events/:id/purchase` e `GET /me/tickets`. `app/src/gateway.js`: `decide`, `settleDue` e `startGatewayLoop`, chamado em `server.js`. `app/src/events.js`: as rotas de F2, incluindo a regra de lotação na edição. `app/src/app.js` só registra os módulos e `app/src/views.js` tem as páginas. Testes em `app/test/f3-*.test.js`, com os nomes abaixo (o contrato procura estes nomes na saída dos gates):
 
 | `describe` | `it` |
 |---|---|
 | `F3 compra` | cartão inválido não cria ingresso; compra pela vitrine nasce pendente e ocupa vaga; mesmo participante compra duas vezes |
 | `F3 vagas disponíveis` | `evento cancelado tem zero vagas disponíveis`; pendente e confirmado ocupam, recusado libera |
-| `F3 gateway simulado` | `faixas de atraso dos cinco casos (2 a 4 s e 32 a 38 s), 1000 amostras cada`; recusa libera a vaga; `resposta tardia não altera ingresso que deixou de estar pendente` |
+| `F3 gateway simulado` | `faixas de atraso dos cinco casos (2 a 4 s e 32 a 38 s), 1000 amostras cada`; `GATEWAY_DELAY_SCALE reduz o atraso na mesma proporção`; recusa libera a vaga; `resposta tardia não altera ingresso que deixou de estar pendente`; `o laço sobrevive a erro de conexão e volta a resolver no tique seguinte` |
 | `F3 rajada de compras` | cinco `it`, de nome `rajada: rodada N de 5` (N de 1 a 5): evento novo de lotação 5, 30 compras simultâneas por `Promise.all` na rota da vitrine, com participantes distintos, exatamente 5 sucessos e 25 `sold_out`, 5 ingressos no banco |
-| `F3 regras de lotação e preço` | reduzir abaixo das ocupadas é rejeitado, igual e maior são aceitos; preço do ingresso fica o da compra |
+| `F3 regras de lotação e preço` | reduzir abaixo das ocupadas é rejeitado, igual e maior são aceitos; ingresso recusado não conta na edição; edições de lotação e compras ao mesmo tempo nunca deixam a lotação abaixo das ocupadas; preço do ingresso fica o da compra |
 
 Os testes rodam com `GATEWAY_DELAY_SCALE=0.05`. O que depende dos atrasos reais (2 a 4 s, 32 a 38 s) é provado só pelos itens cronometrados do contrato, no modo padrão.
