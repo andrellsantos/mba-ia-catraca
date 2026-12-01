@@ -1,6 +1,7 @@
 const { describe, test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/db');
+const { settleDue } = require('../src/gateway');
 const { toInputDate } = require('../src/views');
 
 const BASE = process.env.BASE_URL;
@@ -320,27 +321,53 @@ describe('F5 cancelamento', () => {
 
   test('laço do gateway e cancelamento com vários pendentes vencendo juntos', async () => {
     const a = await organizerA();
-    for (let round = 0; round < 10; round++) {
+    const deadlocks = async () => Number((await pool.query('SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()')).rows[0].deadlocks);
+    const before = await deadlocks();
+    for (let round = 0; round < 12; round++) {
       const e = await newEvent(a, { capacity: 4 });
       const buyers = await Promise.all(Array.from({ length: 4 }, () => newParticipant()));
       await Promise.all(buyers.map((b, i) => buy(b, e, i % 2 ? SLOW_DECLINED : OK)));
-      // Todos os pendentes passam a vencer no mesmo instante; o cancelamento sai `round * 10` ms depois dele,
-      // então as rodadas cobrem os 100 ms entre dois tiques do laço.
+      // Todos os pendentes passam a vencer no mesmo instante; o cancelamento sai de 20 ms antes a 35 ms depois dele,
+      // então as rodadas cobrem os 100 ms entre dois tiques do laço. Quatro liquidantes (`settleDue` em laço, além do
+      // laço do app) disputam as mesmas linhas durante o cancelamento.
       const due = new Date(Date.now() + 400);
-      await pool.query("UPDATE tickets SET gateway_due_at = $2 WHERE event_id = $1 AND status = 'pending'", [e, due]);
-      await sleep(Math.max(0, due.getTime() + round * 10 - Date.now()));
+      // Mais 300 pendentes, para as travas durarem o bastante para os dois lados se cruzarem (já com o vencimento futuro:
+      // vencidos, o laço do app os liquidaria antes do cancelamento).
+      await pool.query(
+        `INSERT INTO tickets (id, event_id, buyer_email, code, status, price_cents, gateway_result, gateway_due_at)
+         SELECT 'tkt_' || md5(random()::text || g::text), $1, 'lote@example.com', md5(random()::text || g::text), 'pending', 10000,
+                CASE WHEN g % 3 = 0 THEN 'declined' ELSE 'approved' END, $2
+           FROM generate_series(1, 300) g`,
+        [e, due],
+      );
+      // Trava em ordem de id, como o laço e o cancelamento: a preparação do teste não pode ser o lado que gera deadlock.
+      await pool.query(
+        `WITH p AS (SELECT id FROM tickets WHERE event_id = $1 AND status = 'pending' ORDER BY id FOR UPDATE)
+         UPDATE tickets SET gateway_due_at = $2 FROM p WHERE tickets.id = p.id`,
+        [e, due],
+      );
+      await sleep(Math.max(0, due.getTime() - 50 - Date.now()));
+      let stop = false;
+      const settlers = Array.from({ length: 4 }, async () => {
+        while (!stop) await settleDue().catch(() => {}); // vítima de deadlock aparece na contagem do banco, conferida no fim
+      });
+      await sleep(Math.max(0, due.getTime() + (round - 4) * 5 - Date.now()));
 
       const res = await cancel(a, e);
+      stop = true;
+      await Promise.all(settlers);
       assert.equal(res.status, 302, `rodada ${round}: ${res.body}`);
       await sleep(300); // dois tiques do laço
       const rows = await tickets(e);
-      assert.equal(rows.length, 4);
+      assert.equal(rows.length, 304);
       for (const t of rows) {
         // Aprovado vira estornado (se o laço confirmou antes) ou cancelado; recusado vira cancelado, ou fica recusado se o laço respondeu antes.
         const allowed = t.gateway_result === 'approved' ? ['refunded', 'cancelled'] : ['cancelled', 'declined'];
         assert.ok(allowed.includes(t.status), `rodada ${round}: ${t.gateway_result} terminou ${t.status}`);
       }
     }
+    // Contagem do banco inteiro: o cancelamento repete em silêncio um 40P01, então só ela mostra o deadlock absorvido.
+    assert.equal(await deadlocks(), before, 'o PostgreSQL detectou deadlock durante as rodadas');
   });
 });
 
