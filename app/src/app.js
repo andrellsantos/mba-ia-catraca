@@ -8,6 +8,9 @@ if (!process.env.SESSION_SECRET) {
 const app = express();
 app.disable('x-powered-by');
 
+// Antes do urlencoded global: a API de parceiros responde 401 em JSON mesmo com corpo grande de formulário.
+require('./partner').register(app);
+
 app.use(express.urlencoded({ extended: false }));
 app.use(
   cookieSession({

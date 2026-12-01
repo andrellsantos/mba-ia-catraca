@@ -15,7 +15,7 @@ Critérios atendidos: F4-AC01 a F4-AC09, XF-04, XF-05 e XF-08 do PRD. Consome de
 
 ## Rotas
 
-Todas as respostas são JSON (`Content-Type: application/json`) e os erros têm só a chave `error`.
+Todas as respostas são JSON (`Content-Type: application/json`) e os erros têm só a chave `error`. Rota ou método fora das três acima responde `404` `{"error":"not_found"}` (com chave válida; sem ela, `401`).
 
 | Rota | Sucesso | Erros |
 |---|---|---|
