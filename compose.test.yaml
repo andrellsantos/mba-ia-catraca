@@ -1,0 +1,39 @@
+# Usado só pelos gates (scripts/gates.sh), num projeto próprio e sem porta publicada.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: catraca
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: ./app
+    environment:
+      DATABASE_URL: postgres://postgres:catraca@db:5432/postgres
+      SESSION_SECRET: catraca-gates-session-secret
+      PARTNER_API_KEY: catraca-parceiro-demo
+      # Atrasos do gateway reduzidos para os testes; o compose.yaml não define esta variável.
+      GATEWAY_DELAY_SCALE: "0.05"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  tests:
+    build: ./app
+    command: ["node", "--test"]
+    environment:
+      BASE_URL: http://app:3000
+      DATABASE_URL: postgres://postgres:catraca@db:5432/postgres
+    depends_on:
+      app:
+        condition: service_healthy

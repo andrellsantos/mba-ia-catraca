@@ -107,7 +107,7 @@ Erro de formulário em toda a aplicação: status 422 e a mensagem na própria p
 `bash scripts/gates.sh` (com `set -eu`):
 
 1. Roda `node scripts/check-artifacts.mjs` no host, sem dependências: confere PRD, contratos, estado e relatórios.
-2. Sobe `compose.test.yaml` num projeto próprio, `-p catraca-gates` (fixo, não muda com `COMPOSE_PROJECT_NAME`), sem porta publicada: `db`, `app` e `tests` (mesma imagem, `node --test test/`, `BASE_URL=http://app:3000`), com `up --abort-on-container-exit --exit-code-from tests --no-log-prefix`. Sem `--no-log-prefix` o compose antepõe `<serviço>-1  | ` a cada linha e os resumos `# pass` e `# fail` deixam de começar a linha; os contratos filtram por `^# pass` e `^# fail`.
+2. Sobe `compose.test.yaml` num projeto próprio, `-p catraca-gates` (fixo, não muda com `COMPOSE_PROJECT_NAME`), sem porta publicada: `db`, `app` e `tests` (mesma imagem, `node --test`, `BASE_URL=http://app:3000`), com `up --abort-on-container-exit --exit-code-from tests --no-log-prefix`. Sem `--no-log-prefix` o compose antepõe `<serviço>-1  | ` a cada linha e os resumos `# pass` e `# fail` deixam de começar a linha; os contratos filtram por `^# pass` e `^# fail`.
 3. Um `trap` em `EXIT` derruba o projeto com `down -v --remove-orphans`, passe ou falhe.
 
 `GATEWAY_DELAY_SCALE` existe só no `compose.test.yaml`; o `compose.yaml` nunca o define, e `check-artifacts.mjs` falha se o encontrar lá.
